@@ -3,7 +3,7 @@
 [![PR validation](https://github.com/MALIEV-Co-Ltd/Legacy.Maliev.CountryService/actions/workflows/pr-validation.yml/badge.svg)](https://github.com/MALIEV-Co-Ltd/Legacy.Maliev.CountryService/actions/workflows/pr-validation.yml)
 [![Main deployment](https://github.com/MALIEV-Co-Ltd/Legacy.Maliev.CountryService/actions/workflows/ci-main.yml/badge.svg)](https://github.com/MALIEV-Co-Ltd/Legacy.Maliev.CountryService/actions/workflows/ci-main.yml)
 
-Temporary .NET 10 compatibility service extracted from `maliev-web`. It preserves
+Temporary .NET 11 compatibility service extracted from `maliev-web`. It preserves
 the legacy integer-key `Country` schema and `/Countries` JSON contract while the
 new `Maliev.CountryService` is developed independently.
 
@@ -41,6 +41,8 @@ This service does not modify the SQL Server source. PostgreSQL promotion require
 the artifact-backed parity and cutover gates tracked in `MALIEV-Co-Ltd/maliev-web`.
 
 ## Validate
+
+Install the .NET 11 SDK before running these commands.
 
 ```powershell
 dotnet restore
