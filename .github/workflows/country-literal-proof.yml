@@ -1,0 +1,85 @@
+name: Country literal-source validation for pull request 98
+
+on:
+  push:
+    branches: [codex/country-literal-proof-98]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: country-literal-proof-98
+  cancel-in-progress: false
+
+jobs:
+  country-literal-proof:
+    name: Supplementary Country validation of 681afe05
+    if: >-
+      github.repository == 'MALIEV-Co-Ltd/Legacy.Maliev.CountryService' &&
+      github.event_name == 'push' &&
+      github.ref == 'refs/heads/codex/country-literal-proof-98' &&
+      vars.LEGACY_DEPLOY_ENABLED != 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      VSTestLogger: trx
+      VSTestResultsDirectory: ${{ github.workspace }}/runner-results
+      MalievWorkspaceRoot: ${{ github.workspace }}/.dependencies
+    steps:
+      - name: Check out CountryService
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          ref: 681afe05aea13b8720d98b57dddcbfe6f5ed1c14
+      - name: Verify exact Country source and preserve the original validation contract
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = 681afe05aea13b8720d98b57dddcbfe6f5ed1c14
+          test "$(git rev-parse 'HEAD^{tree}')" = a07b8cbbd51893e63ffee9bede374d86a4d9de57
+          state=$(git status --porcelain)
+          test -z "$state"
+          echo '3fdc1ff4ed7c13511fb92b5bf40c4ad6c5b9795995fd37a5100f3ae225324c55  .github/workflows/_build-and-test.yml' | sha256sum --check --strict
+          echo '99ab30b762792d984c26c16ee9cf66b436fc6210e52dd201f5ade0ff820e06f2  README.md' | sha256sum --check --strict
+          echo '37d66bb07c158dba18e8146479539455740f741ff40bec8b28b55d266a595ef7  AGENTS.md' | sha256sum --check --strict
+          echo '8cb7e75316f9b41db599c2441fcb74d8340e481e5d024e982966b0b0a1f72e48  .github/workflows/publish-image.yml' | sha256sum --check --strict
+      - name: Check out Legacy.Maliev.ServiceDefaults
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: MALIEV-Co-Ltd/Legacy.Maliev.ServiceDefaults
+          ref: abfd1a32cd6b4e96cd7657eb662d90f0d3dd9de0
+          path: .dependencies/Legacy.Maliev.ServiceDefaults
+          persist-credentials: false
+      - name: Check out Legacy.Maliev.CompatibilityContracts
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: MALIEV-Co-Ltd/Legacy.Maliev.CompatibilityContracts
+          ref: fe17b8cea8ace3eef5434f8b29c9038f5c975613
+          path: .dependencies/Legacy.Maliev.CompatibilityContracts
+          persist-credentials: false
+      - name: Validate .NET solution
+        uses: MALIEV-Co-Ltd/Legacy.Maliev.Workflows/actions/dotnet-validate@73dd7304ffe85ec504389fd7664cc39070b9f148
+        with:
+          solution: Legacy.Maliev.CountryService.slnx
+          dotnet-version: '11.0.x'
+          use-local-maliev-dependencies: 'true'
+
+      - name: Preserve the isolated test roster
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: country-tests-681afe05
+          path: runner-results/*.trx
+          if-no-files-found: error
+          retention-days: 7
+
+  refuse-unconfirmed:
+    needs: country-literal-proof
+    if: >-
+      !cancelled() &&
+      needs.country-literal-proof.result != 'success'
+    runs-on: ubuntu-latest
+    permissions: {}
+    timeout-minutes: 2
+    steps:
+      - name: Refuse an unconfirmed source qualification
+        run: exit 1
