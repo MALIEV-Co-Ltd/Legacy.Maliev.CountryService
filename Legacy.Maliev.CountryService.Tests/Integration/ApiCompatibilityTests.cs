@@ -13,17 +13,7 @@ public sealed class ApiCompatibilityTests
     [Fact]
     public async Task GetCountries_Anonymous_ReturnsLegacyRouteAndShape()
     {
-        await using var factory = new WebApplicationFactory<Program>()
-            .WithWebHostBuilder(builder => builder
-                .UseEnvironment("Testing")
-                .UseSetting(
-                    "ConnectionStrings:CountryDbContext",
-                    "Host=localhost;Database=unused;Username=unused")
-                .UseSetting("CORS:AllowedOrigins:0", "https://example.test")
-                .ConfigureServices(services =>
-                {
-                    services.AddSingleton<ICountryService>(new StubCountryService());
-                }));
+        await using var factory = CreateReadFactory();
         using var client = factory.CreateClient();
 
         var response = await client.GetAsync("/Countries");
@@ -57,7 +47,31 @@ public sealed class ApiCompatibilityTests
     [Fact]
     public async Task GetVersionedCountries_ReturnsModernVersionedRoute()
     {
-        await using var factory = new WebApplicationFactory<Program>()
+        await using var factory = CreateReadFactory();
+        using var client = factory.CreateClient();
+
+        var response = await client.GetAsync("/country/v1/countries");
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task OpenApi_ServiceDescription_ExplainsPublicAndRestrictedCountryOperations()
+    {
+        await using var factory = CreateReadFactory();
+        using var client = factory.CreateClient();
+
+        using var response = await client.GetAsync("/countries/openapi/v1.json");
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        using var document = System.Text.Json.JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+
+        Assert.Equal(
+            "Anyone can list countries. To look up a country by ID or to create, update or delete one, you need the corresponding permission.",
+            document.RootElement.GetProperty("info").GetProperty("description").GetString());
+    }
+
+    private static WebApplicationFactory<Program> CreateReadFactory() =>
+        new WebApplicationFactory<Program>()
             .WithWebHostBuilder(builder => builder
                 .UseEnvironment("Testing")
                 .UseSetting(
@@ -68,12 +82,6 @@ public sealed class ApiCompatibilityTests
                 {
                     services.AddSingleton<ICountryService>(new StubCountryService());
                 }));
-        using var client = factory.CreateClient();
-
-        var response = await client.GetAsync("/country/v1/countries");
-
-        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-    }
 
     private sealed class StubCountryService : ICountryService
     {
