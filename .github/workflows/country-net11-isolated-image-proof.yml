@@ -1,0 +1,94 @@
+name: Country .NET 11 isolated image check
+on:
+  pull_request:
+    types: [opened]
+    branches: [codex/country-net11-boot-input-20261227]
+
+permissions:
+  contents: read
+
+jobs:
+  isolated:
+    if: >-
+      github.repository == 'MALIEV-Co-Ltd/Legacy.Maliev.CountryService' &&
+      github.event.action == 'opened' && github.event.pull_request.draft == true &&
+      github.event.pull_request.head.repo.id == 1300446919 &&
+      github.event.pull_request.base.repo.id == 1300446919 &&
+      github.event.pull_request.head.ref == 'codex/country-net11-boot-evidence-20261227' &&
+      github.event.pull_request.base.sha == '1614ed7bdb131ad4ed788e637c59ecc23f5097a5'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - name: Check out diagnostic
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          path: diagnostic
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Check literal head and diagnostic inputs
+        id: scope
+        working-directory: diagnostic
+        env:
+          SOURCE_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          test "$GITHUB_RUN_ATTEMPT" = 1
+          test "$(git rev-parse HEAD)" = "$SOURCE_HEAD"
+          test "$(git show -s --format=%P HEAD)" = 1614ed7bdb131ad4ed788e637c59ecc23f5097a5
+          test "$(git rev-parse 'HEAD^^{tree}')" = 7a7d8b66b87bbe2c8ec51fe83ecbbed87341b2e1
+          test -z "$(git status --porcelain --ignored=matching)"
+          test "$(git diff --name-only --no-renames HEAD^ HEAD | wc -l)" -eq 7
+          test "$(git diff --name-only --diff-filter=A HEAD^ HEAD -- eng/net11-image-proof | wc -l)" -eq 6
+          test "$(git diff --name-only --diff-filter=A HEAD^ HEAD -- .github/workflows/country-net11-isolated-image-proof.yml)" = .github/workflows/country-net11-isolated-image-proof.yml
+          sha256sum --check --strict <<'HASHES'
+          8f6111550f45100e3254e913fbe53d6e93d6bef09cc9b2ecd8f1fdeac5a21f76  eng/net11-image-proof/README.md
+          60130e5c427ba4b00399cdab37c45e275ed682f6500e4fdfd4f72685b2808b4d  eng/net11-image-proof/image.py
+          cf0835da3b3550a20855bdb6010dcb48f1e80759a042e249814dc5691cf67119  eng/net11-image-proof/probe.py
+          f21f6dbfc095903573325d7190108a7d7692d2960b3f9fb0d4ac36e20af99b02  eng/net11-image-proof/runtime-packages.json
+          e856ae6d8e654f28ca3f26aebcfd15b93b8c08aa5dab7e6666bc02fcbeb71195  eng/net11-image-proof/test_image.py
+          e5b8b5ea9f87dbc806088a5b9c3078256409c1045b006ae87eb9db28032b5e3a  eng/net11-image-proof/test_probe.py
+          HASHES
+          git rev-parse HEAD 'HEAD^{tree}' HEAD^ > "$RUNNER_TEMP/diagnostic.txt"
+          sha256sum .github/workflows/country-net11-isolated-image-proof.yml >> "$RUNNER_TEMP/diagnostic.txt"
+      - name: Run offline proof controls
+        working-directory: diagnostic/eng/net11-image-proof
+        run: |
+          set -euo pipefail
+          python3 -B -W error -m unittest discover
+          python3 -B -O -W error -m unittest discover
+      - name: Check out the exact protected Country revision
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: 1614ed7bdb131ad4ed788e637c59ecc23f5097a5
+          path: subject
+          persist-credentials: false
+      - name: Verify the public Defaults revision separately
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: MALIEV-Co-Ltd/Legacy.Maliev.ServiceDefaults
+          ref: abfd1a32cd6b4e96cd7657eb662d90f0d3dd9de0
+          path: defaults
+          persist-credentials: false
+      - name: Verify the public Contracts revision separately
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: MALIEV-Co-Ltd/Legacy.Maliev.CompatibilityContracts
+          ref: fe17b8cea8ace3eef5434f8b29c9038f5c975613
+          path: contracts
+          persist-credentials: false
+      - name: Build the unpublished image and test isolated liveness
+        run: |
+          set -euo pipefail
+          python3 -I -B diagnostic/eng/net11-image-proof/image.py "$RUNNER_TEMP/country-image-result"
+      - name: Preserve only the allowlisted receipts
+        if: always() && steps.scope.outcome == 'success'
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: country-net11-isolated-image
+          path: |
+            ${{ runner.temp }}/diagnostic.txt
+            ${{ runner.temp }}/country-image-result/build.json
+            ${{ runner.temp }}/country-image-result/probe.json
+          if-no-files-found: error
+          retention-days: 7
