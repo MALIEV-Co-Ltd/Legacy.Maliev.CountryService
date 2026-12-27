@@ -45,7 +45,7 @@ static async Task RunHostAsync(string[] startupArgs)
     builder.AddStandardMiddleware(options => options.EnableRequestLogging = true);
     builder.AddStandardOpenApi(
         title: "Legacy MALIEV Country Service API",
-        description: "Temporary .NET 10 compatibility service preserving the legacy Country API contract.");
+        description: "Anyone can list countries. To look up a country by ID or to create, update or delete one, you need the corresponding permission.");
     // Literal application-local registration enables the XML comment generator.
     builder.Services.AddOpenApi("v1", CountryOpenApi.Configure);
 
