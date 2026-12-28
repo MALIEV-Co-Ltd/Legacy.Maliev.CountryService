@@ -32,7 +32,7 @@ public sealed class CountryObservabilityProbeTests
     /// <summary>Checks that Country serves numeric Prometheus samples through its own metrics endpoint.</summary>
     /// <returns>A task that completes when the scrape contains the recorded counter, gauge and histogram.</returns>
     [Fact]
-    public async Task GET_CountriesMetrics_MixedInstruments_ReturnsNumericSamples()
+    public async Task GET_CountriesMetrics_MixedInstruments_ReturnsNumericSamplesAsync()
     {
         var prefix = $"country_{Guid.NewGuid():N}";
         using var meter = new Meter(prefix, "1.0.0");
@@ -46,9 +46,10 @@ public sealed class CountryObservabilityProbeTests
         meter.CreateHistogram<double>($"{prefix}_duration").Record(0.375);
 
         client.DefaultRequestHeaders.Accept.ParseAdd("text/plain; version=0.0.4");
-        using var response = await client.GetAsync("/countries/metrics");
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        using var response = await client.GetAsync("/countries/metrics", deadline.Token);
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-        var body = await response.Content.ReadAsStringAsync();
+        var body = await response.Content.ReadAsStringAsync(deadline.Token);
         var lines = body.Split('\n', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
         Assert.NotEmpty(lines);
         AssertSample($"{prefix}_operations_total", 7);
