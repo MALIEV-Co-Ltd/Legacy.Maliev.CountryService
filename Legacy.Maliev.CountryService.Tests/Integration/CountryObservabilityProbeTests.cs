@@ -1,5 +1,7 @@
 using System.Collections.Concurrent;
 using System.Diagnostics;
+using System.Diagnostics.Metrics;
+using System.Globalization;
 using System.Net;
 using System.Security.Cryptography;
 using System.Text;
@@ -17,6 +19,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Logging.Console;
 using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Primitives;
+using OpenTelemetry.Metrics;
 
 namespace Legacy.Maliev.CountryService.Tests.Integration;
 
@@ -25,6 +28,44 @@ public sealed class CountryObservabilityProbeTests
     private const string Path = "/internal/diagnostics/observability";
     private const string Private = "country67-private-marker";
     private const string Nonce = "11111111222233334444555555555555";
+
+    /// <summary>Checks that Country serves numeric Prometheus samples through its own metrics endpoint.</summary>
+    /// <returns>A task that completes when the scrape contains the recorded counter, gauge and histogram.</returns>
+    [Fact]
+    public async Task GET_CountriesMetrics_MixedInstruments_ReturnsNumericSamples()
+    {
+        var prefix = $"country_{Guid.NewGuid():N}";
+        using var meter = new Meter(prefix, "1.0.0");
+        await using var factory = new ProbeFactory();
+        await using var host = factory.WithWebHostBuilder(builder => builder.ConfigureTestServices(services =>
+            services.ConfigureOpenTelemetryMeterProvider(metrics => metrics.AddMeter(meter.Name))));
+        using var client = host.CreateClient();
+
+        meter.CreateCounter<long>($"{prefix}_operations").Add(7);
+        meter.CreateGauge<double>($"{prefix}_fraction").Record(2.75);
+        meter.CreateHistogram<double>($"{prefix}_duration").Record(0.375);
+
+        client.DefaultRequestHeaders.Accept.ParseAdd("text/plain; version=0.0.4");
+        using var response = await client.GetAsync("/countries/metrics");
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var body = await response.Content.ReadAsStringAsync();
+        var lines = body.Split('\n', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
+        Assert.NotEmpty(lines);
+        AssertSample($"{prefix}_operations_total", 7);
+        AssertSample($"{prefix}_fraction", 2.75);
+        AssertSample($"{prefix}_duration_count", 1);
+        AssertSample($"{prefix}_duration_sum", 0.375);
+
+        void AssertSample(string name, double expected)
+        {
+            var line = Assert.Single(lines, row => row.StartsWith(name + " ", StringComparison.Ordinal)
+                || row.StartsWith(name + "{", StringComparison.Ordinal));
+            // The exporter can include scope labels before the sample and a timestamp after it.
+            var start = line[name.Length] == '{' ? line.IndexOf('}') + 1 : name.Length;
+            var value = line[start..].TrimStart().Split(' ', 2)[0];
+            Assert.Equal(expected, double.Parse(value, CultureInfo.InvariantCulture));
+        }
+    }
 
     [Theory]
     [InlineData("127.0.0.1")]
