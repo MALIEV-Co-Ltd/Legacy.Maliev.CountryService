@@ -29,7 +29,7 @@ public sealed class CountryObservabilityProbeTests
     private const string Private = "country67-private-marker";
     private const string Nonce = "11111111222233334444555555555555";
 
-    /// <summary>Checks that Country serves numeric Prometheus samples through its own metrics endpoint.</summary>
+    /// <summary>Checks that Country serves Prometheus metadata and numeric samples through its own metrics endpoint.</summary>
     /// <returns>A task that completes when the scrape contains the recorded counter, gauge and histogram.</returns>
     [Fact]
     public async Task GET_CountriesMetrics_MixedInstruments_ReturnsNumericSamplesAsync()
@@ -41,7 +41,7 @@ public sealed class CountryObservabilityProbeTests
             services.ConfigureOpenTelemetryMeterProvider(metrics => metrics.AddMeter(meter.Name))));
         using var client = host.CreateClient();
 
-        meter.CreateCounter<long>($"{prefix}_operations").Add(7);
+        meter.CreateCounter<long>($"{prefix}_operations", description: "Completed operations").Add(7);
         meter.CreateGauge<double>($"{prefix}_fraction").Record(2.75);
         meter.CreateHistogram<double>($"{prefix}_duration").Record(0.375);
 
@@ -49,9 +49,14 @@ public sealed class CountryObservabilityProbeTests
         using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(20));
         using var response = await client.GetAsync("/countries/metrics", deadline.Token);
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal("text/plain", response.Content.Headers.ContentType?.MediaType);
         var body = await response.Content.ReadAsStringAsync(deadline.Token);
         var lines = body.Split('\n', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
         Assert.NotEmpty(lines);
+        Assert.Contains($"# HELP {prefix}_operations_total Completed operations", lines);
+        Assert.Contains($"# TYPE {prefix}_operations_total counter", lines);
+        Assert.Contains($"# TYPE {prefix}_fraction gauge", lines);
+        Assert.Contains($"# TYPE {prefix}_duration histogram", lines);
         AssertSample($"{prefix}_operations_total", 7);
         AssertSample($"{prefix}_fraction", 2.75);
         AssertSample($"{prefix}_duration_count", 1);
