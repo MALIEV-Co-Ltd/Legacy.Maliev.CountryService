@@ -24,6 +24,8 @@ public sealed class ApiCompatibilityTests
         Assert.Equal("Thailand", Assert.Single(countries).Name);
     }
 
+    /// <summary>Follows the local Scalar redirect and verifies the advertised Country schema.</summary>
+    /// <returns>A task that completes after checking the documentation page and v1 document.</returns>
     [Fact]
     public async Task ScalarRoute_IsPublishedWithoutSwagger()
     {
@@ -39,9 +41,27 @@ public sealed class ApiCompatibilityTests
             AllowAutoRedirect = false,
         });
 
-        var response = await client.GetAsync("/countries/scalar");
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        using var response = await client.GetAsync("/countries/scalar", deadline.Token);
+        Assert.Equal(HttpStatusCode.Found, response.StatusCode);
+        Assert.NotNull(response.Headers.Location);
+        var location = new Uri(response.RequestMessage!.RequestUri!, response.Headers.Location);
+        Assert.Equal(new Uri(client.BaseAddress!, "/countries/scalar/"), location);
 
-        Assert.NotEqual(HttpStatusCode.NotFound, response.StatusCode);
+        using var page = await client.GetAsync(location, deadline.Token);
+        Assert.Equal(HttpStatusCode.OK, page.StatusCode);
+        Assert.Equal("text/html", page.Content.Headers.ContentType?.MediaType);
+        var html = await page.Content.ReadAsStringAsync(deadline.Token);
+        Assert.Contains("Scalar", html, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("Countries Documentation", html, StringComparison.Ordinal);
+        const string documentPath = "countries/openapi/v1.json";
+        Assert.Contains($"\"url\":\"{documentPath}\"", html, StringComparison.Ordinal);
+
+        using var schema = await client.GetAsync("/" + documentPath, deadline.Token);
+        Assert.Equal(HttpStatusCode.OK, schema.StatusCode);
+        Assert.Equal("application/json", schema.Content.Headers.ContentType?.MediaType);
+        using var document = System.Text.Json.JsonDocument.Parse(await schema.Content.ReadAsStringAsync(deadline.Token));
+        Assert.True(document.RootElement.GetProperty("paths").TryGetProperty("/country/v1/countries", out _));
     }
 
     [Fact]
