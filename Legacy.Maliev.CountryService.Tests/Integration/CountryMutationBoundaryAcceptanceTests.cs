@@ -89,7 +89,9 @@ public sealed class CountryMutationBoundaryAcceptanceTests(CountryMutationBounda
         using var response = await fixture.SendAsync(client, method, id);
         Assert.Equal("Committed winner", await fixture.NameAsync(id));
         Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
+        Assert.Equal("text/plain", response.Content.Headers.ContentType?.MediaType);
         var body = await response.Content.ReadAsStringAsync();
+        Assert.Equal("The country changed during this request.", body);
         Assert.DoesNotContain("xmin", body, StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotContain("Committed winner", body, StringComparison.Ordinal);
     }

@@ -1,4 +1,5 @@
 using Legacy.Maliev.CountryService.Api.Controllers;
+using Legacy.Maliev.CountryService.Application.Exceptions;
 using Legacy.Maliev.CountryService.Application.Interfaces;
 using Legacy.Maliev.CountryService.Application.Models;
 using Microsoft.AspNetCore.Mvc;
@@ -110,6 +111,26 @@ public sealed class CountriesControllerCompatibilityTests
         var result = await controller.UpdateCountryAsync(404, request, CancellationToken.None);
 
         Assert.IsType<NotFoundResult>(result);
+    }
+
+    /// <summary>Preserves the stale-update response without returning persistence details.</summary>
+    [Fact]
+    public async Task UpdateCountryAsync_StaleWrite_ReturnsOnlyThePublicConflictMessageAsync()
+    {
+        using var cancellation = new CancellationTokenSource();
+        var request = new UpsertCountryRequest("Example", null, null, null, null);
+        var service = new Mock<ICountryService>(MockBehavior.Strict);
+        service.Setup(x => x.UpdateAsync(7, request, cancellation.Token))
+            .ThrowsAsync(new CountryConcurrencyException(new InvalidOperationException("Private storage detail")));
+        var controller = new CountriesController(service.Object);
+
+        var result = await controller.UpdateCountryAsync(7, request, cancellation.Token);
+
+        var conflict = Assert.IsType<ConflictObjectResult>(result);
+        Assert.Equal(409, conflict.StatusCode);
+        Assert.Equal("The country changed during this request.", Assert.IsType<string>(conflict.Value));
+        service.Verify(x => x.UpdateAsync(7, request, cancellation.Token), Times.Once);
+        service.VerifyNoOtherCalls();
     }
 
     [Fact]
