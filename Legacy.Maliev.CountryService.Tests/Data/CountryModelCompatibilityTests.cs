@@ -21,6 +21,36 @@ public sealed class CountryModelCompatibilityTests
         Assert.Equal(ConnectionState.Closed, context.Database.GetDbConnection().State);
     }
 
+    /// <summary>Checks both nullable timestamp conversions before any database precision reduction.</summary>
+    [Theory]
+    [InlineData(nameof(Country.CreatedDate))]
+    [InlineData(nameof(Country.ModifiedDate))]
+    public void CountryTimestamp_UtcAndImportedValues_PreserveNullableWallClockTicks(string propertyName)
+    {
+        var options = new DbContextOptionsBuilder<CountryDbContext>()
+            .UseNpgsql("Host=localhost;Database=unused;Username=unused")
+            .Options;
+        using var context = new CountryDbContext(options);
+
+        Assert.Equal(ConnectionState.Closed, context.Database.GetDbConnection().State);
+        var property = context.Model.FindEntityType(typeof(Country))!.FindProperty(propertyName)!;
+        Assert.True(property.IsNullable);
+        var converter = property.GetTypeMapping().Converter;
+        Assert.NotNull(converter);
+        Assert.Null(converter.ConvertToProvider(null));
+        Assert.Null(converter.ConvertFromProvider(null));
+
+        var utc = new DateTime(2024, 2, 29, 23, 59, 59, DateTimeKind.Utc).AddTicks(1_234_567);
+        var stored = Assert.IsType<DateTime>(converter.ConvertToProvider(utc));
+        Assert.Equal(utc.Ticks, stored.Ticks);
+        Assert.Equal(DateTimeKind.Unspecified, stored.Kind);
+
+        var imported = Assert.IsType<DateTime>(converter.ConvertFromProvider(stored));
+        Assert.Equal(utc.Ticks, imported.Ticks);
+        Assert.Equal(DateTimeKind.Unspecified, imported.Kind);
+        Assert.Equal(ConnectionState.Closed, context.Database.GetDbConnection().State);
+    }
+
     [Fact]
     public void CountryMapping_PreservesLegacyTableAndColumnContract()
     {
