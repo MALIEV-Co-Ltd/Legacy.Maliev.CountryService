@@ -495,7 +495,10 @@ public sealed class CountryNormalIamCompositionHttpTests(CountryNormalIamFixture
         Assert.Equal(1, boundary.IamCalls);
         Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
         Assert.Equal("Committed Country40 winner", stored.Name);
-        Assert.DoesNotContain("xmin", await response.Content.ReadAsStringAsync(), StringComparison.OrdinalIgnoreCase);
+        Assert.Equal("text/plain", response.Content.Headers.ContentType?.MediaType);
+        var body = await response.Content.ReadAsStringAsync();
+        Assert.Equal("The country changed during this request.", body);
+        Assert.DoesNotContain("xmin", body, StringComparison.OrdinalIgnoreCase);
     }
 
     [Fact]
